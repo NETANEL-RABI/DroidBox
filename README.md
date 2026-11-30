@@ -25,7 +25,7 @@ DroidBox is a Windows desktop manager for Google's Android Emulator. It provides
 - Emulator acceleration depends on compatible CPU and Windows hypervisor configuration.
 
 ## Java runtime
-DroidBox keeps its Java 17 installation in its own application data folder and explicitly uses it for Android SDK tools. An older Java installation elsewhere on Windows will not be used for these commands.
+DroidBox downloads Microsoft Build of OpenJDK 17 first, with Adoptium as a fallback, and keeps the runtime in its own application data folder. It explicitly uses this Java version for Android SDK tools, without changing the Java version installed elsewhere on Windows.
 
 ## Engine distribution
 DroidBox downloads the official Google SDK components directly on first setup rather than embedding the multi-GB Android system image inside the EXE. This keeps the Windows application small and avoids repackaging Google's system image.
