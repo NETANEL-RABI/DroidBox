@@ -1,21 +1,27 @@
 # DroidBox
 
-DroidBox is a Windows desktop starter for running Android APKs in a real Android Emulator.
+DroidBox is a Windows desktop manager for Google's Android Emulator. It provides a Hebrew GUI to install the Android SDK engine, start a virtual Android device, choose an APK, and install it with ADB.
 
-## Important
-The Android Emulator is Google's official emulator. To keep the Windows installer small and respect Google's SDK distribution terms, DroidBox downloads the official SDK command-line tools, emulator, platform-tools and Android system image on first setup. Expect several GB of downloads. A compatible PC with hardware virtualization enabled is required.
+## Features
+- Downloads Google's official Android command-line tools.
+- Installs ADB, Android Emulator, Android 35 platform and Google APIs x86_64 system image.
+- Creates a Pixel 6 virtual-device profile.
+- Starts the Android emulator in its own device window.
+- Installs selected APK files with `adb install -r`.
+- Builds a standalone Windows GUI EXE using GitHub Actions.
 
-## Build
-Use the **Build DroidBox for Windows** workflow in GitHub Actions. Download the `DroidBox-Windows` artifact.
-
-## Run
-1. Launch `DroidBox.exe`.
-2. Click **Install Android Engine** and wait for the first-time download.
-3. Click **Start Emulator**.
-4. Choose an APK and click **Install APK**.
+## First run
+1. Download the `DroidBox-Windows` artifact from the repository's Actions tab.
+2. Extract it and run `DroidBox.exe`.
+3. Click **התקנת מנוע Android**. The official tools and system image are downloaded on first run; several GB of space and internet are required.
+4. Click **הפעלת טלפון וירטואלי**.
+5. Select an APK and click **התקנת APK במכשיר**.
 
 ## Requirements
-Windows 10/11 64-bit, internet for first-time setup, several GB free disk space, and CPU virtualization enabled in BIOS/UEFI. Emulator acceleration depends on Windows hypervisor support and drivers.
+- Windows 10/11 64-bit.
+- Hardware virtualization enabled in BIOS/UEFI.
+- Several GB of free disk space and internet access for initial setup.
+- Emulator acceleration depends on compatible CPU and Windows hypervisor configuration.
 
-## Notes
-This is an initial MVP. The app manages the official Android SDK tools; it does not bundle Google's multi-GB system image in the EXE.
+## Engine distribution
+DroidBox downloads the official Google SDK components directly on first setup rather than embedding the multi-GB Android system image inside the EXE. This keeps the Windows application small and avoids repackaging Google's system image.
