@@ -11,6 +11,8 @@ from pathlib import Path
 
 APP_NAME = "DroidBox"
 SDK_URL = "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip"
+JAVA_URL = "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse"
+JAVA_DIR = DATA / "java17"
 PACKAGES = ["platform-tools", "emulator", "platforms;android-35", "system-images;android-35;google_apis;x86_64"]
 
 def get_data_dir():
@@ -118,11 +120,51 @@ class DroidBox(tk.Tk):
                 self.events.put(("done", None))
         threading.Thread(target=run, daemon=True).start()
 
+    def java_environment(self):
+        java_exe = next(JAVA_DIR.glob("*/bin/java.exe"), None) if JAVA_DIR.exists() else None
+        if java_exe is None:
+            java_exe = JAVA_DIR / "bin" / "java.exe"
+        if not java_exe.exists():
+            raise RuntimeError("Java 17 לא הותקן. הפעל שוב את התקנת מנוע Android.")
+        env = os.environ.copy()
+        env["JAVA_HOME"] = str(java_exe.parent.parent)
+        env["PATH"] = str(java_exe.parent) + os.pathsep + env.get("PATH", "")
+        return env
+
+    def ensure_java17(self):
+        existing = next(JAVA_DIR.glob("*/bin/java.exe"), None) if JAVA_DIR.exists() else None
+        if existing and existing.exists():
+            self.log("Java 17 של DroidBox כבר מותקן.")
+            return
+        self.set_status("מוריד Java 17 באופן אוטומטי…")
+        self.log("לא נמצאה סביבת Java 17 פנימית. מוריד Temurin JDK 17 הרשמי…")
+        JAVA_DIR.mkdir(parents=True, exist_ok=True)
+        archive = DATA / "temurin-jdk17.zip"
+        temp = DATA / "java-extract"
+        urllib.request.urlretrieve(JAVA_URL, archive)
+        if temp.exists():
+            shutil.rmtree(temp)
+        temp.mkdir()
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(temp)
+        java_exe = next(temp.glob("*/bin/java.exe"), None)
+        if java_exe is None:
+            raise RuntimeError("קובץ ההורדה של Java 17 אינו תקין.")
+        source_dir = java_exe.parent.parent
+        target_dir = JAVA_DIR / source_dir.name
+        if target_dir.exists():
+            shutil.rmtree(target_dir)
+        shutil.move(str(source_dir), str(target_dir))
+        archive.unlink(missing_ok=True)
+        shutil.rmtree(temp, ignore_errors=True)
+        self.log("Java 17 הותקן בהצלחה בתוך DroidBox.")
+
     def command(self, args, input_text=None):
         args = [str(x) for x in args]
         self.log("$ " + subprocess.list2cmdline(args))
+        env = self.java_environment() if args and Path(args[0]).name.lower() in ("sdkmanager.bat", "avdmanager.bat") else None
         p = subprocess.run(args, input=input_text, text=True, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                           stderr=subprocess.STDOUT, env=env, creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         if p.stdout:
             self.log(p.stdout.strip())
         if p.returncode:
@@ -131,6 +173,8 @@ class DroidBox(tk.Tk):
 
     def install_engine(self):
         def task():
+            self.set_status("מכין את סביבת Java 17…")
+            self.ensure_java17()
             self.set_status("מוריד ומתקין את מנוע Android…")
             SDK.mkdir(parents=True, exist_ok=True)
             if not SDKMANAGER.exists():
