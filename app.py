@@ -11,7 +11,10 @@ from pathlib import Path
 
 APP_NAME = "DroidBox"
 SDK_URL = "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip"
-JAVA_URL = "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse"
+JAVA_URLS = [
+    "https://aka.ms/download-jdk/microsoft-jdk-17-windows-x64.zip",
+    "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse",
+]
 PACKAGES = ["platform-tools", "emulator", "platforms;android-35", "system-images;android-35;google_apis;x86_64"]
 
 def get_data_dir():
@@ -137,11 +140,31 @@ class DroidBox(tk.Tk):
             self.log("Java 17 של DroidBox כבר מותקן.")
             return
         self.set_status("מוריד Java 17 באופן אוטומטי…")
-        self.log("לא נמצאה סביבת Java 17 פנימית. מוריד Temurin JDK 17 הרשמי…")
+        self.log("לא נמצאה סביבת Java 17 פנימית. מוריד JDK 17 ממיקרוסופט, עם מקור גיבוי רשמי…")
         JAVA_DIR.mkdir(parents=True, exist_ok=True)
-        archive = DATA / "temurin-jdk17.zip"
+        archive = DATA / "jdk17-download.zip"
         temp = DATA / "java-extract"
-        urllib.request.urlretrieve(JAVA_URL, archive)
+        download_errors = []
+        request_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DroidBox/1.0"}
+        downloaded = False
+        for source_url in JAVA_URLS:
+            try:
+                self.log("מנסה להוריד Java 17 ממקור רשמי: " + source_url)
+                request = urllib.request.Request(source_url, headers=request_headers)
+                with urllib.request.urlopen(request, timeout=90) as response, open(archive, "wb") as out:
+                    shutil.copyfileobj(response, out)
+                with zipfile.ZipFile(archive) as check_zip:
+                    bad_file = check_zip.testzip()
+                    if bad_file:
+                        raise RuntimeError("קובץ ZIP פגום: " + bad_file)
+                downloaded = True
+                break
+            except Exception as download_error:
+                download_errors.append(str(download_error))
+                archive.unlink(missing_ok=True)
+                self.log("מקור ההורדה לא עבד: " + str(download_error))
+        if not downloaded:
+            raise RuntimeError("לא ניתן להוריד Java 17. ייתכן שסינון האינטרנט חוסם את שרתי ההורדה. פרטים: " + " | ".join(download_errors))
         if temp.exists():
             shutil.rmtree(temp)
         temp.mkdir()
