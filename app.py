@@ -286,7 +286,22 @@ class DroidBox(tk.Tk):
                 archive.unlink(missing_ok=True)
                 shutil.rmtree(temp, ignore_errors=True)
             self.log("מתקין ADB, Android Emulator ותמונת Android 35. ההורדה עשויה להיות גדולה.")
-            self.command([SDKMANAGER, f"--sdk_root={SDK}", *PACKAGES], input_text="y\n" * 50)
+            sdk_args = [SDKMANAGER, f"--sdk_root={SDK}", *PACKAGES]
+            try:
+                self.log("ניסיון התקנה ראשון דרך HTTPS (חיבור מאובטח)…")
+                self.command(sdk_args, input_text="y\n" * 50)
+            except RuntimeError as https_error:
+                self.log("ההתקנה דרך HTTPS נכשלה. מנסה שוב דרך HTTP כפתרון תאימות בלבד.")
+                self.log("לתשומת לבך: HTTP אינו מוצפן, ולכן ניסיון הגיבוי מופעל רק לאחר כשל HTTPS.")
+                try:
+                    self.command([SDKMANAGER, "--no_https", f"--sdk_root={SDK}", *PACKAGES],
+                                 input_text="y\n" * 50)
+                except RuntimeError as http_error:
+                    raise RuntimeError(
+                        "התקנת חבילות Android נכשלה גם דרך HTTPS וגם דרך HTTP. "
+                        "ייתכן שהרשת חוסמת את מאגר Google או דורשת אישור/Proxy. "
+                        f"HTTPS: {https_error}; HTTP: {http_error}"
+                    )
             avds = self.command([AVDMANAGER, "list", "avd"])
             if AVD not in avds:
                 self.command([AVDMANAGER,"create","avd","-n",AVD,"-k","system-images;android-35;google_apis;x86_64","-d","pixel_6"], input_text="no\n")
