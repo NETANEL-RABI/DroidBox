@@ -1,5 +1,5 @@
 import os
-import sys
+import queue
 import shutil
 import subprocess
 import threading
@@ -11,160 +11,189 @@ from pathlib import Path
 
 APP_NAME = "DroidBox"
 SDK_URL = "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip"
-COMPONENTS = [
-    "platform-tools",
-    "emulator",
-    "platforms;android-35",
-    "system-images;android-35;google_apis;x86_64",
-]
+PACKAGES = ["platform-tools", "emulator", "platforms;android-35", "system-images;android-35;google_apis;x86_64"]
 
-def app_data():
-    root = Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP_NAME
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+def get_data_dir():
+    p = Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP_NAME
+    p.mkdir(parents=True, exist_ok=True)
+    return p
 
-SDK = app_data() / "android-sdk"
+DATA = get_data_dir()
+SDK = DATA / "android-sdk"
 TOOLS = SDK / "cmdline-tools" / "latest" / "bin"
+SDKMANAGER = TOOLS / "sdkmanager.bat"
+AVDMANAGER = TOOLS / "avdmanager.bat"
 ADB = SDK / "platform-tools" / "adb.exe"
 EMULATOR = SDK / "emulator" / "emulator.exe"
-AVDMANAGER = TOOLS / "avdmanager.bat"
-SDKMANAGER = TOOLS / "sdkmanager.bat"
+AVD = "DroidBox_API_35"
 
 class DroidBox(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("DroidBox — Android Emulator")
-        self.geometry("760x560")
-        self.minsize(680, 500)
-        self.configure(bg="#101827")
+        self.title("DroidBox | Android על המחשב")
+        self.geometry("900x650")
+        self.minsize(760, 540)
+        self.configure(bg="#0b1020")
+        self.events = queue.Queue()
         self.apk = None
         self.busy = False
-        self._ui()
-        self.log("ברוך הבא ל-DroidBox. התקן תחילה את מנוע Android.")
+        self.build_ui()
+        self.after(100, self.drain_events)
+        self.refresh_status()
+        self.log("ברוך הבא ל-DroidBox. התקן את מנוע Android כדי להתחיל.")
 
-    def _ui(self):
-        style = ttk.Style(self)
-        style.theme_use("clam")
-        style.configure("TButton", font=("Segoe UI", 11), padding=10)
-        style.configure("TLabel", background="#101827", foreground="#e8eef8", font=("Segoe UI", 11))
-        style.configure("Title.TLabel", font=("Segoe UI", 24, "bold"), foreground="#65d6ff")
-        style.configure("Sub.TLabel", foreground="#aab8cc")
-        style.configure("TProgressbar", troughcolor="#263449", background="#38bdf8")
-        header = tk.Frame(self, bg="#101827")
-        header.pack(fill="x", padx=26, pady=(22, 12))
-        ttk.Label(header, text="DroidBox", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(header, text="סביבת Android למחשב Windows", style="Sub.TLabel").pack(anchor="w", pady=(3,0))
-        panel = tk.Frame(self, bg="#19263a", padx=18, pady=18)
-        panel.pack(fill="x", padx=26, pady=10)
-        self.status = ttk.Label(panel, text="מנוע Android עדיין לא הותקן")
-        self.status.pack(anchor="w", pady=(0,12))
-        buttons = tk.Frame(panel, bg="#19263a")
-        buttons.pack(fill="x")
-        ttk.Button(buttons, text="התקנת מנוע Android", command=self.install_engine).pack(side="left", padx=(0,8))
-        ttk.Button(buttons, text="הפעלת האימולטור", command=self.start_emulator).pack(side="left", padx=8)
-        ttk.Button(buttons, text="בחירת קובץ APK", command=self.choose_apk).pack(side="left", padx=8)
-        ttk.Button(buttons, text="התקנת APK", command=self.install_apk).pack(side="left", padx=8)
+    def build_ui(self):
+        s = ttk.Style(self)
+        s.theme_use("clam")
+        s.configure("TButton", font=("Segoe UI", 10), padding=9)
+        s.configure("TLabel", background="#151f34", foreground="#e8efff", font=("Segoe UI", 10))
+        s.configure("Title.TLabel", background="#0b1020", foreground="#62d9ff", font=("Segoe UI", 27, "bold"))
+        s.configure("Muted.TLabel", background="#0b1020", foreground="#a7b5cc", font=("Segoe UI", 10))
+        s.configure("TProgressbar", troughcolor="#26334b", background="#21b7e8")
+        head = tk.Frame(self, bg="#0b1020")
+        head.pack(fill="x", padx=28, pady=(24,18))
+        ttk.Label(head, text="DroidBox", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(head, text="מעבדת Android למחשב Windows", style="Muted.TLabel").pack(anchor="w", pady=(4,0))
+        card = tk.Frame(self, bg="#151f34", highlightbackground="#273750", highlightthickness=1)
+        card.pack(fill="x", padx=28, pady=(0,16))
+        self.status = ttk.Label(card, text="בודק רכיבים…")
+        self.status.pack(anchor="w", padx=18, pady=(17,13))
+        row = tk.Frame(card, bg="#151f34")
+        row.pack(fill="x", padx=12, pady=(0,15))
+        ttk.Button(row, text="התקנת מנוע Android", command=self.install_engine).pack(side="left", padx=5)
+        ttk.Button(row, text="הפעלת טלפון וירטואלי", command=self.start_emulator).pack(side="left", padx=5)
+        ttk.Button(row, text="בחירת APK", command=self.choose_apk).pack(side="left", padx=5)
+        ttk.Button(row, text="התקנת APK במכשיר", command=self.install_apk).pack(side="left", padx=5)
+        self.selected = tk.Label(self, text="לא נבחר APK", bg="#0b1020", fg="#a7b5cc", font=("Segoe UI",10))
+        self.selected.pack(anchor="w", padx=31, pady=(0,9))
         self.progress = ttk.Progressbar(self, mode="indeterminate")
-        self.progress.pack(fill="x", padx=26, pady=(12,8))
-        ttk.Label(self, text="יומן פעילות", style="Sub.TLabel").pack(anchor="w", padx=28, pady=(8,4))
-        self.output = tk.Text(self, bg="#0b1220", fg="#d6e2f0", insertbackground="white",
-                              relief="flat", font=("Consolas", 10), wrap="word")
-        self.output.pack(fill="both", expand=True, padx=26, pady=(0,20))
-        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.progress.pack(fill="x", padx=28, pady=(0,14))
+        tk.Label(self, text="יומן פעילות", bg="#0b1020", fg="#a7b5cc", font=("Segoe UI",10,"bold")).pack(anchor="w", padx=31, pady=(0,6))
+        self.console = tk.Text(self, bg="#070b15", fg="#dce8fb", insertbackground="white", relief="flat", font=("Consolas",9), wrap="word", padx=12,pady=10)
+        self.console.pack(fill="both", expand=True, padx=28, pady=(0,24))
 
     def log(self, msg):
-        self.after(0, lambda: (self.output.insert("end", msg + "\n"), self.output.see("end")))
+        self.events.put(("log", str(msg)))
 
     def set_status(self, msg):
-        self.after(0, lambda: self.status.config(text=msg))
+        self.events.put(("status", msg))
 
-    def run_bg(self, fn):
+    def drain_events(self):
+        try:
+            while True:
+                kind, value = self.events.get_nowait()
+                if kind == "log":
+                    self.console.insert("end", value + "\n")
+                    self.console.see("end")
+                elif kind == "status":
+                    self.status.config(text=value)
+                elif kind == "done":
+                    self.busy = False
+                    self.progress.stop()
+                    self.refresh_status()
+        except queue.Empty:
+            pass
+        self.after(100, self.drain_events)
+
+    def refresh_status(self):
+        if EMULATOR.exists() and ADB.exists():
+            self.status.config(text="מנוע Android מותקן ✓")
+        elif SDKMANAGER.exists():
+            self.status.config(text="כלי ההתקנה קיימים — נדרשת תמונת Android")
+        else:
+            self.status.config(text="מנוע Android עדיין לא הותקן")
+
+    def background(self, fn):
         if self.busy:
             return
         self.busy = True
-        self.progress.start(10)
-        def worker():
+        self.progress.start(12)
+        def run():
             try:
                 fn()
             except Exception as e:
                 self.log("שגיאה: " + str(e))
                 self.set_status("הפעולה נכשלה — בדוק את היומן")
             finally:
-                self.busy = False
-                self.after(0, self.progress.stop)
-        threading.Thread(target=worker, daemon=True).start()
+                self.events.put(("done", None))
+        threading.Thread(target=run, daemon=True).start()
 
-    def run_cmd(self, args, input_text=None):
-        self.log("$ " + " ".join(map(str,args)))
-        p = subprocess.run(list(map(str,args)), input=input_text, text=True,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    def command(self, args, input_text=None):
+        args = [str(x) for x in args]
+        self.log("$ " + subprocess.list2cmdline(args))
+        p = subprocess.run(args, input=input_text, text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         if p.stdout:
             self.log(p.stdout.strip())
         if p.returncode:
-            raise RuntimeError("הפקודה הסתיימה בקוד " + str(p.returncode))
+            raise RuntimeError("הפקודה נכשלה (קוד " + str(p.returncode) + ")")
         return p.stdout
 
     def install_engine(self):
         def task():
             self.set_status("מוריד ומתקין את מנוע Android…")
             SDK.mkdir(parents=True, exist_ok=True)
-            archive = app_data() / "android-commandline-tools.zip"
             if not SDKMANAGER.exists():
-                self.log("מוריד כלי Android רשמיים מ-Google (הורדה ראשונית)…")
+                archive = DATA / "android-commandline-tools.zip"
+                temp = DATA / "sdk-extract"
+                self.log("מוריד Android Command-line Tools מהשרת הרשמי של Google…")
                 urllib.request.urlretrieve(SDK_URL, archive)
-                temp = app_data() / "sdk-extract"
-                if temp.exists(): shutil.rmtree(temp)
+                if temp.exists():
+                    shutil.rmtree(temp)
                 temp.mkdir()
-                with zipfile.ZipFile(archive) as z: z.extractall(temp)
+                with zipfile.ZipFile(archive) as z:
+                    z.extractall(temp)
                 dest = SDK / "cmdline-tools" / "latest"
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                if dest.exists(): shutil.rmtree(dest)
+                if dest.exists():
+                    shutil.rmtree(dest)
                 shutil.move(str(temp / "cmdline-tools"), str(dest))
                 archive.unlink(missing_ok=True)
                 shutil.rmtree(temp, ignore_errors=True)
-            self.log("מאשר רישיונות SDK ומתקין רכיבים. ההורדה עשויה להיות גדולה.")
-            self.run_cmd([SDKMANAGER, f"--sdk_root={SDK}", "--licenses"], input_text=("y\n" * 30))
-            self.run_cmd([SDKMANAGER, f"--sdk_root={SDK}", *COMPONENTS], input_text=("y\n" * 30))
-            avd = app_data() / "avd-created.flag"
-            if not avd.exists():
-                self.run_cmd([AVDMANAGER, "create", "avd", "-n", "DroidBox_API_35",
-                              "-k", "system-images;android-35;google_apis;x86_64", "-d", "pixel_6"],
-                             input_text="no\n")
-                avd.write_text("created")
-            self.set_status("מנוע Android מותקן ומוכן")
-            self.log("ההתקנה הושלמה. אפשר להפעיל את האימולטור.")
-        self.run_bg(task)
+            self.log("מתקין ADB, Android Emulator ותמונת Android 35. ההורדה עשויה להיות גדולה.")
+            self.command([SDKMANAGER, f"--sdk_root={SDK}", *PACKAGES], input_text="y\n" * 50)
+            avds = self.command([AVDMANAGER, "list", "avd"])
+            if AVD not in avds:
+                self.command([AVDMANAGER,"create","avd","-n",AVD,"-k","system-images;android-35;google_apis;x86_64","-d","pixel_6"], input_text="no\n")
+            self.set_status("מנוע Android מוכן ✓")
+            self.log("ההתקנה הושלמה.")
+        self.background(task)
 
     def start_emulator(self):
         def task():
             if not EMULATOR.exists():
-                raise RuntimeError("יש להתקין קודם את מנוע Android")
-            self.set_status("מפעיל מכשיר Android וירטואלי…")
-            subprocess.Popen([str(EMULATOR), "-avd", "DroidBox_API_35", "-no-snapshot-save"],
-                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-            self.log("האימולטור הופעל בחלון נפרד. אתחול ראשון עשוי לקחת זמן.")
-            self.set_status("האימולטור מופעל")
-        self.run_bg(task)
+                raise RuntimeError("התקן תחילה את מנוע Android")
+            self.set_status("מפעיל טלפון וירטואלי…")
+            subprocess.Popen([str(EMULATOR),"-avd",AVD,"-no-snapshot-save"], cwd=str(SDK/"emulator"),
+                             creationflags=getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0))
+            self.log("האימולטור נפתח בחלון נפרד. אתחול ראשון עשוי להימשך כמה דקות.")
+            self.set_status("האימולטור הופעל")
+        self.background(task)
 
     def choose_apk(self):
-        path = filedialog.askopenfilename(title="בחר קובץ APK", filetypes=[("Android APK","*.apk")])
+        path = filedialog.askopenfilename(title="בחירת קובץ APK", filetypes=[("Android APK","*.apk")])
         if path:
-            self.apk = path
-            self.log("נבחר APK: " + path)
+            self.apk = Path(path)
+            self.selected.config(text="APK נבחר: " + self.apk.name, fg="#62d9ff")
+            self.log("נבחר קובץ: " + str(self.apk))
 
     def install_apk(self):
+        if not self.apk:
+            messagebox.showinfo("DroidBox","בחר תחילה קובץ APK.")
+            return
+        if not self.apk.is_file():
+            messagebox.showerror("DroidBox","קובץ ה-APK לא נמצא.")
+            return
         def task():
-            if not self.apk:
-                self.after(0, lambda: messagebox.showinfo("DroidBox", "בחר תחילה קובץ APK"))
-                return
             if not ADB.exists():
                 raise RuntimeError("מנוע Android לא מותקן")
-            self.set_status("מתקין APK…")
-            self.run_cmd([ADB, "wait-for-device"])
-            self.run_cmd([ADB, "install", "-r", self.apk])
-            self.set_status("ה-APK הותקן בהצלחה")
-        self.run_bg(task)
+            self.set_status("ממתין למכשיר ומתקין APK…")
+            self.command([ADB,"start-server"])
+            self.command([ADB,"wait-for-device"])
+            self.command([ADB,"install","-r",self.apk])
+            self.log("התקנת ה-APK הושלמה בהצלחה.")
+            self.set_status("האפליקציה הותקנה בהצלחה ✓")
+        self.background(task)
 
 if __name__ == "__main__":
     DroidBox().mainloop()
