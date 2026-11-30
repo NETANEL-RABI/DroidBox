@@ -10,7 +10,8 @@ DroidBox is a Windows desktop manager for Google's Android Emulator. It provides
 - Starts the Android emulator in its own device window.
 - Installs selected APK files with `adb install -r`.
 - Shows live download percentages and streams Android SDK installation output into the activity log.
-- Tries the secure HTTPS connection to Google's SDK repository first; only after failure, it retries with the SDK Manager's `--no_https` compatibility option.
+- Configures Java to use Windows' trusted root certificates and system proxy settings.
+- Tries the secure HTTPS connection to Google's SDK repository first; only after failure, it asks before retrying with the less-secure `--no_https` compatibility option.
 - Builds a standalone Windows GUI EXE using GitHub Actions.
 
 ## First run
