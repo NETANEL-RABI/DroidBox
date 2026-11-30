@@ -12,7 +12,6 @@ from pathlib import Path
 APP_NAME = "DroidBox"
 SDK_URL = "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip"
 JAVA_URL = "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse"
-JAVA_DIR = DATA / "java17"
 PACKAGES = ["platform-tools", "emulator", "platforms;android-35", "system-images;android-35;google_apis;x86_64"]
 
 def get_data_dir():
@@ -21,6 +20,7 @@ def get_data_dir():
     return p
 
 DATA = get_data_dir()
+JAVA_DIR = DATA / "java17"
 SDK = DATA / "android-sdk"
 TOOLS = SDK / "cmdline-tools" / "latest" / "bin"
 SDKMANAGER = TOOLS / "sdkmanager.bat"
