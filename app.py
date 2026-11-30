@@ -190,7 +190,6 @@ class DroidBox(tk.Tk):
         archive = DATA / "jdk17-download.zip"
         temp = DATA / "java-extract"
         download_errors = []
-        request_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DroidBox/1.0"}
         downloaded = False
         for source_url in JAVA_URLS:
             try:
@@ -243,7 +242,7 @@ class DroidBox(tk.Tk):
             char = p.stdout.read(1)
             if char == "":
                 break
-            if char in ("\\r", "\\n"):
+            if char in ("\r", "\n"):
                 if current_line:
                     line = "".join(current_line).strip()
                     if line:
@@ -258,7 +257,7 @@ class DroidBox(tk.Tk):
                 output_lines.append(line)
                 self.log(line)
         return_code = p.wait()
-        output = "\\n".join(output_lines)
+        output = "\n".join(output_lines)
         if return_code:
             raise RuntimeError("הפקודה נכשלה (קוד " + str(return_code) + ")")
         return output
