@@ -9,6 +9,7 @@ DroidBox is a Windows desktop manager for Google's Android Emulator. It provides
 - Creates a Pixel 6 virtual-device profile.
 - Starts the Android emulator in its own device window.
 - Installs selected APK files with `adb install -r`.
+- Shows live download percentages and streams Android SDK installation output into the activity log.
 - Builds a standalone Windows GUI EXE using GitHub Actions.
 
 ## First run
