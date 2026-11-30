@@ -83,6 +83,40 @@ class DroidBox(tk.Tk):
     def set_status(self, msg):
         self.events.put(("status", msg))
 
+    def set_progress(self, value):
+        self.events.put(("progress", max(0, min(100, int(value)))))
+
+    def download_url(self, url, destination, label):
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DroidBox/1.0"}
+        )
+        destination = Path(destination)
+        downloaded = 0
+        last_percent = -1
+        with urllib.request.urlopen(request, timeout=90) as response:
+            total = int(response.headers.get("Content-Length") or 0)
+            self.events.put(("progress_mode", "determinate" if total > 0 else "indeterminate"))
+            with open(destination, "wb") as output:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    downloaded += len(chunk)
+                    mb = downloaded / (1024 * 1024)
+                    if total:
+                        percent = min(100, int(downloaded * 100 / total))
+                        if percent != last_percent:
+                            self.set_progress(percent)
+                            last_percent = percent
+                        total_mb = total / (1024 * 1024)
+                        self.set_status(f"{label}: {percent}% ({mb:.1f} מתוך {total_mb:.1f} MB)")
+                    else:
+                        self.set_status(f"{label}: הורדו {mb:.1f} MB")
+        self.set_progress(100)
+        self.log(f"{label}: ההורדה הושלמה ({downloaded / (1024 * 1024):.1f} MB).")
+        return destination
+
     def drain_events(self):
         try:
             while True:
@@ -92,9 +126,20 @@ class DroidBox(tk.Tk):
                     self.console.see("end")
                 elif kind == "status":
                     self.status.config(text=value)
+                elif kind == "progress_mode":
+                    self.progress.stop()
+                    self.progress.configure(mode=value, maximum=100)
+                    if value == "indeterminate":
+                        self.progress.start(12)
+                    else:
+                        self.progress["value"] = 0
+                elif kind == "progress":
+                    self.progress["value"] = value
                 elif kind == "done":
                     self.busy = False
                     self.progress.stop()
+                    self.progress.configure(mode="indeterminate")
+                    self.progress["value"] = 0
                     self.refresh_status()
         except queue.Empty:
             pass
@@ -150,9 +195,7 @@ class DroidBox(tk.Tk):
         for source_url in JAVA_URLS:
             try:
                 self.log("מנסה להוריד Java 17 ממקור רשמי: " + source_url)
-                request = urllib.request.Request(source_url, headers=request_headers)
-                with urllib.request.urlopen(request, timeout=90) as response, open(archive, "wb") as out:
-                    shutil.copyfileobj(response, out)
+                self.download_url(source_url, archive, "מוריד Java 17")
                 with zipfile.ZipFile(archive) as check_zip:
                     bad_file = check_zip.testzip()
                     if bad_file:
@@ -186,13 +229,39 @@ class DroidBox(tk.Tk):
         args = [str(x) for x in args]
         self.log("$ " + subprocess.list2cmdline(args))
         env = self.java_environment() if args and Path(args[0]).name.lower() in ("sdkmanager.bat", "avdmanager.bat") else None
-        p = subprocess.run(args, input=input_text, text=True, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, env=env, creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-        if p.stdout:
-            self.log(p.stdout.strip())
-        if p.returncode:
-            raise RuntimeError("הפקודה נכשלה (קוד " + str(p.returncode) + ")")
-        return p.stdout
+        p = subprocess.Popen(
+            args, stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+            env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        )
+        if input_text is not None and p.stdin:
+            p.stdin.write(input_text)
+            p.stdin.close()
+        output_lines = []
+        current_line = []
+        while True:
+            char = p.stdout.read(1)
+            if char == "":
+                break
+            if char in ("\\r", "\\n"):
+                if current_line:
+                    line = "".join(current_line).strip()
+                    if line:
+                        output_lines.append(line)
+                        self.log(line)
+                    current_line = []
+            else:
+                current_line.append(char)
+        if current_line:
+            line = "".join(current_line).strip()
+            if line:
+                output_lines.append(line)
+                self.log(line)
+        return_code = p.wait()
+        output = "\\n".join(output_lines)
+        if return_code:
+            raise RuntimeError("הפקודה נכשלה (קוד " + str(return_code) + ")")
+        return output
 
     def install_engine(self):
         def task():
@@ -204,7 +273,7 @@ class DroidBox(tk.Tk):
                 archive = DATA / "android-commandline-tools.zip"
                 temp = DATA / "sdk-extract"
                 self.log("מוריד Android Command-line Tools מהשרת הרשמי של Google…")
-                urllib.request.urlretrieve(SDK_URL, archive)
+                self.download_url(SDK_URL, archive, "מוריד Android Command-line Tools")
                 if temp.exists():
                     shutil.rmtree(temp)
                 temp.mkdir()
