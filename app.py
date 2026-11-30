@@ -86,6 +86,13 @@ class DroidBox(tk.Tk):
     def set_progress(self, value):
         self.events.put(("progress", max(0, min(100, int(value)))))
 
+    def ask_yes_no(self, prompt):
+        waiter = threading.Event()
+        result = {}
+        self.events.put(("ask_yes_no", (prompt, waiter, result)))
+        waiter.wait()
+        return bool(result.get("answer", False))
+
     def download_url(self, url, destination, label):
         request = urllib.request.Request(
             url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DroidBox/1.0"}
@@ -135,6 +142,10 @@ class DroidBox(tk.Tk):
                         self.progress["value"] = 0
                 elif kind == "progress":
                     self.progress["value"] = value
+                elif kind == "ask_yes_no":
+                    prompt, waiter, result = value
+                    result["answer"] = messagebox.askyesno("DroidBox - אישור אבטחה", prompt)
+                    waiter.set()
                 elif kind == "done":
                     self.busy = False
                     self.progress.stop()
@@ -177,6 +188,10 @@ class DroidBox(tk.Tk):
         env = os.environ.copy()
         env["JAVA_HOME"] = str(java_exe.parent.parent)
         env["PATH"] = str(java_exe.parent) + os.pathsep + env.get("PATH", "")
+        # Prefer Windows' installed root certificates and system proxy settings.
+        java_options = env.get("JAVA_TOOL_OPTIONS", "").strip()
+        java_options += " -Djavax.net.ssl.trustStoreType=Windows-ROOT -Djava.net.useSystemProxies=true"
+        env["JAVA_TOOL_OPTIONS"] = java_options.strip()
         return env
 
     def ensure_java17(self):
@@ -291,8 +306,18 @@ class DroidBox(tk.Tk):
                 self.log("ניסיון התקנה ראשון דרך HTTPS (חיבור מאובטח)…")
                 self.command(sdk_args, input_text="y\n" * 50)
             except RuntimeError as https_error:
-                self.log("ההתקנה דרך HTTPS נכשלה. מנסה שוב דרך HTTP כפתרון תאימות בלבד.")
-                self.log("לתשומת לבך: HTTP אינו מוצפן, ולכן ניסיון הגיבוי מופעל רק לאחר כשל HTTPS.")
+                self.log("ההתקנה דרך HTTPS נכשלה. ייתכן שיש בעיית Proxy, תעודה או סינון רשת.")
+                approved = self.ask_yes_no(
+                    "החיבור המאובטח (HTTPS) למאגר Google נכשל. אפשר לנסות שוב דרך HTTP, "
+                    "אך החיבור הזה אינו מוצפן ועלול להיות חשוף לשינוי בדרך. "
+                    "להמשיך בניסיון פחות מאובטח? מומלץ לבחור 'לא' ברשת ציבורית או לא מוכרת."
+                )
+                if not approved:
+                    raise RuntimeError(
+                        "הניסיון דרך HTTP בוטל. אפשר לבדוק את הגדרות הסינון/Proxy או לאשר גישה ל-dl.google.com. "
+                        f"פרטי כשל HTTPS: {https_error}"
+                    )
+                self.log("המשתמש אישר ניסיון HTTP חד-פעמי.")
                 try:
                     self.command([SDKMANAGER, "--no_https", f"--sdk_root={SDK}", *PACKAGES],
                                  input_text="y\n" * 50)
